@@ -22,6 +22,7 @@ python profiles.py
 python fit_two_eclipse.py
 python light_fraction.py
 python derive_physical.py
+python colour.py
 python joint_mcmc.py prep
 python joint_mcmc.py run P1
 python joint_mcmc.py run R1

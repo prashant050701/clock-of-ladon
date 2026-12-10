@@ -173,18 +173,53 @@ def timing_periodogram():
         save(fig, "timing_periodogram", dpi=300)
 
 
+def mgls(t, y, s, g, freq, nperm=10000, seed=1):
+    w = s ** -2
+    O = np.eye(g.max() + 1)[g]
+    R = np.eye(len(t)) - O @ np.linalg.solve(O.T @ (w[:, None] * O), (O * w[:, None]).T)
+    arg = 2 * np.pi * np.outer(freq, t)
+    C, S = np.cos(arg) @ R.T, np.sin(arg) @ R.T
+    a, b, c = (C * C) @ w, (C * S) @ w, (S * S) @ w
+
+    def power(Y):
+        Y = R @ Y
+        p, q = (C * w) @ Y, (S * w) @ Y
+        return (c[:, None] * p * p - 2 * b[:, None] * p * q + a[:, None] * q * q) / (a * c - b * b)[:, None] / (w @ Y ** 2)
+
+    rng = np.random.default_rng(seed)
+    peaks = []
+    for _ in range(nperm // 200):
+        idx = np.tile(np.arange(len(t)), (200, 1))
+        for k in range(g.max() + 1):
+            j = np.flatnonzero(g == k)
+            idx[:, j] = j[rng.permuted(np.tile(np.arange(len(j)), (200, 1)), axis=1)]
+        peaks.append(power(y[idx].T).max(0))
+    return power(y[:, None])[:, 0], np.quantile(np.concatenate(peaks), [.9, .99, .999])
+
+
 def rv_gls():
+    import fit_rv as f
     import rv_model as m
     data = m.load_data()
-    r = json.loads((RES / "rv.json").read_text())["pst1_only"]
-    pars, theta = r["parameters"], np.array(r["best_theta"])
+    rv = json.loads((RES / "rv.json").read_text())
+    pars, theta = rv["pst1_only"]["parameters"], np.array(rv["pst1_only"]["best_theta"])
     A, n = data["membership"], data["counts"]
     tn, vn = (data["time"] @ A) / n, (data["velocity"] @ A) / n
-    w = np.array([pars["white_2025_kms"][1], pars["white_2026_kms"][1]])
-    en = np.sqrt(w[data["night_batch"]] ** 2 / n + pars["night_kms"][1] ** 2)
-    ls = LombScargle(tn, vn, en, fit_mean=True, center_data=True, normalization="standard")
-    freq, power = ls.autopower(minimum_frequency=1 / 3000, maximum_frequency=1, samples_per_peak=25)
-    levels = ls.false_alarm_level([.1, .01, .001], method="baluev", minimum_frequency=1 / 3000, maximum_frequency=1)
+
+    def nightly_err(p):
+        w = np.array([p["white_2025_kms"][1], p["white_2026_kms"][1]])
+        return np.sqrt(w[data["night_batch"]] ** 2 / n + p["night_kms"][1] ** 2)
+
+    gaia_err = lambda mode: np.hypot(f.GE, rv[mode]["gaia_jitter_p16_50_84"][1])
+    z, o = np.zeros(len(tn), int), np.ones(len(f.GT), int)
+    freq = np.arange(1 / 3000, 1, 1 / (10 * (max(f.GT.max(), tn.max()) - min(f.GT.min(), tn.min()))))
+    panels = [("PST1, 14 nightly means", mgls(tn, vn, nightly_err(pars), z, freq)),
+              (r"$Gaia$ DR4, 36 epochs", mgls(f.GT, f.GV, gaia_err("gaia_only"), 0 * o, freq)),
+              (r"PST1 + $Gaia$ DR4", mgls(np.r_[tn, f.GT], np.r_[vn, f.GV],
+                                          np.r_[nightly_err(rv["combined"]["parameters"]), gaia_err("combined")],
+                                          np.r_[z, o], freq))]
+    for label, (pw, lv) in panels:
+        print(label, "peak %.2f d" % (1 / freq[np.argmax(pw)]), "power %.3f" % pw.max(), "FAP levels", np.round(lv, 3))
 
     def linear_profile(X, noise):
         whitevar = np.exp(2 * np.array(noise[:2]))[data["batch"]]
@@ -237,18 +272,21 @@ def rv_gls():
     kp, kl = np.array(sorted((r[0], r[1] + null.fun) for r in rows.values())).T
     with plt.rc_context({"font.size": 8, "axes.labelsize": 8, "legend.fontsize": 7, "xtick.direction": "in",
                          "ytick.direction": "in", "xtick.top": True, "ytick.right": True, "pdf.fonttype": 42}):
-        fig, ax = plt.subplots(figsize=(3.6, 2.6)); other = ax.twinx()
-        ax.semilogx(1 / freq, power, color=WINE, lw=1.0)
-        for level, style in zip(levels, (":", "--", "-.")):
-            ax.axhline(level, color=WINE, ls=style, lw=.8)
+        fig, axs = plt.subplots(3, 1, figsize=(3.6, 4.8), sharex=True, gridspec_kw=dict(hspace=.08))
+        for ax, (label, (pw, lv)) in zip(axs, panels):
+            ax.semilogx(1 / freq, pw, color=WINE, lw=.8)
+            for level, style in zip(lv, (":", "--", "-.")):
+                ax.axhline(level, color=WINE, ls=style, lw=.8)
+            ax.axvline(rv["combined"]["parameters"]["period_d"][1], color=TEAL, ls="--", lw=1)
+            ax.set(xlim=(1, 3000), ylim=(0, 1.2), ylabel="GLS power", yticks=[0, .2, .4, .6, .8, 1])
+            ax.text(.03, .96, label, transform=ax.transAxes, va="top", fontsize=7)
+        other = axs[0].twinx()
         other.plot(kp, kl, color="black", lw=1.2)
-        ax.axvline(pars["period_d"][1], color=TEAL, ls="--", lw=1)
-        ax.set(xlim=(1, 3000), ylim=(0, 1.03), xlabel="Period (d)", ylabel="GLS power")
-        ax.set_xticks([1, 10, 100, 1000], labels=["1", "10", "100", "1000"])
-        ax.xaxis.set_minor_formatter(NullFormatter())
         other.set_ylabel(r"Keplerian $\Delta\ln\mathcal{L}$"); other.set_ylim(bottom=0)
-        ax.tick_params(axis="y", colors=WINE); ax.yaxis.label.set_color(WINE)
-        fig.tight_layout()
+        axs[0].tick_params(axis="y", colors=WINE); axs[0].yaxis.label.set_color(WINE)
+        axs[-1].set_xlabel("Period (d)")
+        axs[-1].set_xticks([1, 10, 100, 1000], labels=["1", "10", "100", "1000"])
+        axs[-1].xaxis.set_minor_formatter(NullFormatter())
         save(fig, "rv_gls", dpi=220)
 
 
