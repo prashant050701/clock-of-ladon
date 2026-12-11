@@ -9,7 +9,8 @@ import numpy as np
 import pandas as pd
 from astropy.timeseries import LombScargle
 from matplotlib.ticker import NullFormatter
-from scipy.optimize import minimize
+from scipy.optimize import brentq, minimize
+from scipy.special import gammaln
 
 HERE = Path(__file__).parent
 RES = HERE / "results"
@@ -35,7 +36,7 @@ def two_eclipses():
     h = D["centers_d"] * 24
     mods = F.model(np.array(r["best"]), tuple(r["config"]["ld_m"]))
     fig, ax = plt.subplots(2, 2, figsize=(7.1, 3.3), sharex=True, height_ratios=[3, 1], gridspec_kw=dict(hspace=.06, wspace=.28))
-    for j, (e, title) in enumerate((("primary", "Primary eclipse (phase 0)"), ("secondary", "Secondary eclipse (phase 0.5)"))):
+    for j, e in enumerate(("primary", "secondary")):
         sd = np.sqrt(np.diag(D["cov_event"]) / int(D[f"n_{e}"]))
         y, m = 1e3 * D[e], 1e3 * mods[j]
         ax[0, j].errorbar(h, y, 1e3 * sd, fmt="o", color="0.45", mec="0.45", **MARK, zorder=2,
@@ -44,11 +45,10 @@ def two_eclipses():
         ax[0, j].text(.97, .05, f"{int(D[f'n_{e}'])} eclipses", transform=ax[0, j].transAxes, ha="right", va="bottom", fontsize=8)
         ax[1, j].errorbar(h, y - m, 1e3 * sd, fmt="o", color="0.45", mec="0.45", **MARK)
         ax[1, j].axhline(0, color=WINE, lw=.8)
-        ax[0, j].set_title(title, fontsize=9)
         ax[1, j].set_xlabel("Time from mid-eclipse (h)")
     ax[0, 0].set_ylabel("Relative flux (ppt)")
     ax[1, 0].set_ylabel("O$-$C (ppt)")
-    ax[0, 0].legend(loc="lower center", bbox_to_anchor=(1.08, 1.12), ncol=2, frameon=False, handlelength=1.6)
+    ax[0, 0].legend(loc="lower center", bbox_to_anchor=(1.08, 1.0), ncol=2, frameon=False, handlelength=1.6)
     save(fig, "two_eclipses")
 
 
@@ -74,6 +74,39 @@ def rv_orbit():
     ax[1].set_xlim(-.02, 1.02)
     ax[0].legend(frameon=False, loc="upper right", handlelength=1.2)
     save(fig, "rv_orbit")
+
+
+def rv_time():
+    import fit_rv as f
+    import rv_model as m
+    best = np.array(json.loads((RES / "rv.json").read_text())["combined"]["best_theta"])
+    th, d = best[:9], best[9]
+    D = f.DATA
+    yr = lambda t: 2000 + (t - 2451545) / 365.25
+    sets = ((f.GT, f.GV - d, f.GE, TEAL, "D", r"$Gaia$ DR4"), (D["time"], D["velocity"], D["quoted"], WINE, "o", "PST1"))
+    lim = [(s[0].min() - 40, s[0].max() + 40) for s in sets]
+    fig, ax = plt.subplots(2, 2, figsize=(7.2, 3.6), sharex="col", sharey="row", height_ratios=[2.5, 1],
+                           width_ratios=[b - a for a, b in lim], gridspec_kw=dict(hspace=.06, wspace=.05))
+    cut = dict(marker=[(-1, -2.5), (1, 2.5)], ms=7, ls="none", color=INK, mec=INK, mew=.7, clip_on=False)
+    for j, ((tt, vv, ee, c, mk, lab), (a, b)) in enumerate(zip(sets, lim)):
+        t = np.linspace(a, b, 6000)
+        ax[0, j].plot(yr(t), m.orbit(th, t)[0], color=INK, lw=.9, zorder=1, label="Keplerian fit" if j else None)
+        ax[0, j].errorbar(yr(tt), vv, ee, fmt=mk, color=c, mec=c, **MARK, label=lab, zorder=3)
+        ax[1, j].errorbar(yr(tt), vv - m.orbit(th, tt)[0], ee, fmt=mk, color=c, mec=c, **MARK, zorder=3)
+        ax[1, j].axhline(0, color=INK, lw=.7)
+        ax[1, j].set_xlim(yr(a), yr(b))
+        for r in range(2):
+            ax[r, j].spines["right" if j == 0 else "left"].set_visible(False)
+            ax[r, j].tick_params(**({"right": False} if j == 0 else {"left": False}))
+            ax[r, j].plot([1 - j] * 2, [0, 1], transform=ax[r, j].transAxes, **cut)
+    ax[1, 1].set_xticks([2025.5, 2026.5])
+    ax[0, 0].set_ylabel(r"RV (km s$^{-1}$)")
+    ax[1, 0].set_ylabel(r"O$-$C (km s$^{-1}$)")
+    fig.supxlabel("Year", y=-.01, fontsize=9)
+    h, l = [sum(z, []) for z in zip(*(a.get_legend_handles_labels() for a in ax[0]))]
+    fig.legend([h[0], h[2], h[1]], [l[0], l[2], l[1]], frameon=False,
+               loc="upper center", bbox_to_anchor=(.5, 1.0), ncol=3, handlelength=1.2)
+    save(fig, "rv_orbit_time")
 
 
 def timing_oc():
@@ -138,20 +171,19 @@ def timing_periodogram():
     sm = pd.DataFrame([(np.mean(x["t"]), np.average(x["oc"], weights=x["w"]),
                         max(np.std(x["oc"], ddof=1) / np.sqrt(len(x)) if len(x) > 1 else 0, 1 / np.sqrt(x["w"].sum())))
                        for _, x in g.groupby(["sector", "kind"])], columns=["t", "oc", "err"])
-    gls = lambda y: LombScargle(sm.t.to_numpy(), y, sm.err.to_numpy()).power(1 / PERIODS, normalization="standard")
-    pow_sec = gls(sm.oc.to_numpy())
-    band = (PERIODS > 50) & (PERIODS < 1500)
-    rng = np.random.default_rng(1)
-    perm = np.array([gls(rng.permutation(sm.oc.to_numpy()))[band].max() for _ in range(2000)])
-    print("strongest peak %.1f d, permutation FAP %.4f" % (PERIODS[np.argmax(pow_sec)], np.mean(perm >= pow_sec[band].max())))
+    lsp = LombScargle(sm.t.to_numpy(), sm.oc.to_numpy(), sm.err.to_numpy())
+    pow_sec = lsp.power(1 / PERIODS, normalization="standard")
+    band = PERIODS >= 50
+    lv = lsp.false_alarm_level([.1, .01, .001], method="baluev", maximum_frequency=1 / 50)
+    fap = lsp.false_alarm_probability(pow_sec[band].max(), method="baluev", maximum_frequency=1 / 50)
+    print("strongest peak %.1f d, power %.3f, Baluev FAP %.2e, levels" % (PERIODS[band][np.argmax(pow_sec[band])], pow_sec[band].max(), fap), np.round(lv, 3))
     win = np.array([abs(np.mean(np.exp(2j * np.pi * tk / P))) ** 2 for P in PERIODS])
     P_PAPER = 418.2
     with plt.rc_context(SERIF):
         fig, ax = plt.subplots(2, 1, figsize=(3.5, 3.0), sharex=True, gridspec_kw=dict(height_ratios=[1, 0.45]))
         ax[0].plot(PERIODS, pow_sec, color=OLIVE, lw=0.8, label="sector means")
         ax[0].plot(PERIODS, pow_ind, color=INK, lw=0.8, label=f"individual eclipses ({keep.sum()})")
-        for q, ls, va in [(0.90, (0, (5, 2)), "top"), (0.99, "-.", "top"), (0.999, ":", "bottom")]:
-            lev = np.quantile(perm, q)
+        for lev, (q, ls, va) in zip(lv, [(0.90, (0, (5, 2)), "top"), (0.99, "-.", "top"), (0.999, ":", "bottom")]):
             ax[0].axhline(lev, color=OLIVE, lw=0.7, ls=ls)
             ax[0].text(1950, lev + (0.006 if va == "bottom" else -0.006), f"{100 * (1 - q):g}%", fontsize=6,
                        color=OLIVE, ha="right", va=va)
@@ -173,7 +205,7 @@ def timing_periodogram():
         save(fig, "timing_periodogram", dpi=300)
 
 
-def mgls(t, y, s, g, freq, nperm=10000, seed=1):
+def mgls(t, y, s, g, freq):
     w = s ** -2
     O = np.eye(g.max() + 1)[g]
     R = np.eye(len(t)) - O @ np.linalg.solve(O.T @ (w[:, None] * O), (O * w[:, None]).T)
@@ -186,15 +218,11 @@ def mgls(t, y, s, g, freq, nperm=10000, seed=1):
         p, q = (C * w) @ Y, (S * w) @ Y
         return (c[:, None] * p * p - 2 * b[:, None] * p * q + a[:, None] * q * q) / (a * c - b * b)[:, None] / (w @ Y ** 2)
 
-    rng = np.random.default_rng(seed)
-    peaks = []
-    for _ in range(nperm // 200):
-        idx = np.tile(np.arange(len(t)), (200, 1))
-        for k in range(g.max() + 1):
-            j = np.flatnonzero(g == k)
-            idx[:, j] = j[rng.permuted(np.tile(np.arange(len(j)), (200, 1)), axis=1)]
-        peaks.append(power(y[idx].T).max(0))
-    return power(y[:, None])[:, 0], np.quantile(np.concatenate(peaks), [.9, .99, .999])
+    nh = len(t) - g.max() - 1
+    W = freq.max() * np.sqrt(4 * np.pi * np.cov(t, aweights=w, bias=True))
+    tau = lambda z: np.sqrt(2 / nh) * np.exp(gammaln(nh / 2) - gammaln((nh - 1) / 2)) * W * (1 - z) ** ((nh - 3) / 2) * np.sqrt(nh * z / 2)
+    fap = lambda z: 1 - (1 - (1 - z) ** ((nh - 2) / 2)) * np.exp(-tau(z))
+    return power(y[:, None])[:, 0], [brentq(lambda z: fap(z) - a, 1e-12, 1 - 1e-12) for a in (.1, .01, .001)]
 
 
 def rv_gls():
@@ -213,11 +241,14 @@ def rv_gls():
     gaia_err = lambda mode: np.hypot(f.GE, rv[mode]["gaia_jitter_p16_50_84"][1])
     z, o = np.zeros(len(tn), int), np.ones(len(f.GT), int)
     freq = np.arange(1 / 3000, 1, 1 / (10 * (max(f.GT.max(), tn.max()) - min(f.GT.min(), tn.min()))))
+    ec = np.r_[nightly_err(rv["combined"]["parameters"]), gaia_err("combined")]
+    th = np.array(rv["combined"]["best_theta"][:9])
+    rn = ((data["velocity"] - m.orbit(th, data["time"])[0]) @ A) / n
     panels = [("PST1, 14 nightly means", mgls(tn, vn, nightly_err(pars), z, freq)),
               (r"$Gaia$ DR4, 36 epochs", mgls(f.GT, f.GV, gaia_err("gaia_only"), 0 * o, freq)),
-              (r"PST1 + $Gaia$ DR4", mgls(np.r_[tn, f.GT], np.r_[vn, f.GV],
-                                          np.r_[nightly_err(rv["combined"]["parameters"]), gaia_err("combined")],
-                                          np.r_[z, o], freq))]
+              (r"PST1 + $Gaia$ DR4", mgls(np.r_[tn, f.GT], np.r_[vn, f.GV], ec, np.r_[z, o], freq)),
+              (r"PST1 + $Gaia$ DR4, residuals of the Keplerian fit",
+               mgls(np.r_[tn, f.GT], np.r_[rn, f.GV - m.orbit(th, f.GT)[0]], ec, np.r_[z, o], freq))]
     for label, (pw, lv) in panels:
         print(label, "peak %.2f d" % (1 / freq[np.argmax(pw)]), "power %.3f" % pw.max(), "FAP levels", np.round(lv, 3))
 
@@ -272,14 +303,15 @@ def rv_gls():
     kp, kl = np.array(sorted((r[0], r[1] + null.fun) for r in rows.values())).T
     with plt.rc_context({"font.size": 8, "axes.labelsize": 8, "legend.fontsize": 7, "xtick.direction": "in",
                          "ytick.direction": "in", "xtick.top": True, "ytick.right": True, "pdf.fonttype": 42}):
-        fig, axs = plt.subplots(3, 1, figsize=(3.6, 4.8), sharex=True, gridspec_kw=dict(hspace=.08))
-        for ax, (label, (pw, lv)) in zip(axs, panels):
+        fig, axs = plt.subplots(4, 1, figsize=(3.6, 6.3), sharex=True, gridspec_kw=dict(hspace=.08))
+        for ax, letter, (label, (pw, lv)) in zip(axs, "abcd", panels):
             ax.semilogx(1 / freq, pw, color=WINE, lw=.8)
-            for level, style in zip(lv, (":", "--", "-.")):
-                ax.axhline(level, color=WINE, ls=style, lw=.8)
+            for level, style, name in zip(lv, (":", "--", "-."), ("10%", "1%", "0.1%")):
+                ax.axhline(level, color=WINE, ls=style, lw=.8, label=name)
             ax.axvline(rv["combined"]["parameters"]["period_d"][1], color=TEAL, ls="--", lw=1)
             ax.set(xlim=(1, 3000), ylim=(0, 1.2), ylabel="GLS power", yticks=[0, .2, .4, .6, .8, 1])
-            ax.text(.03, .96, label, transform=ax.transAxes, va="top", fontsize=7)
+            ax.text(.03, .96, letter + ")", transform=ax.transAxes, va="top", fontsize=8)
+        axs[0].legend(title="FAP", loc="lower right", frameon=False, handlelength=2.2, fontsize=7, title_fontsize=7)
         other = axs[0].twinx()
         other.plot(kp, kl, color="black", lw=1.2)
         other.set_ylabel(r"Keplerian $\Delta\ln\mathcal{L}$"); other.set_ylim(bottom=0)
@@ -340,9 +372,9 @@ def dnu_acf():
 
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
-    names = ("two_eclipses", "rv_orbit", "timing_oc", "timing_periodogram", "rv_gls", "numax_power", "dnu_acf")
+    names = ("two_eclipses", "rv_orbit", "rv_time", "timing_oc", "timing_periodogram", "rv_gls", "numax_power", "dnu_acf")
     for name in sys.argv[1:] or names:
-        if name in ("two_eclipses", "rv_orbit", "timing_oc"):
+        if name in ("two_eclipses", "rv_orbit", "rv_time", "timing_oc"):
             with plt.rc_context(PAPER):
                 globals()[name]()
         else:
