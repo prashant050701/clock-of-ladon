@@ -9,7 +9,7 @@ import stellar as st
 HERE = Path(__file__).parent
 RES = HERE / "results"
 N = 40000
-DR4 = dict(a0=(1.4803745, 0.0146088), plx=(1.9454830, 0.0084268), inc=(97.195008, 0.488248))
+DR4 = dict(a0=(1.4803745, 0.0146088), plx=(1.9454830 + 0.0551240, 0.0084268), inc=(97.195008, 0.488248))
 rng = np.random.default_rng(42)
 
 

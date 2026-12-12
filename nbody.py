@@ -146,7 +146,7 @@ def score(q, i1, full=False):
     ot = profile(f_t, np.log([2.3, 2.9, 1.]))
     orr = profile(f_r, np.log([.07, .15, .10]))
     og = profile(f_g, np.array([np.mean(L.GV - rv_g), np.log(.24)]))
-    prior = .5 * q[6] ** 2 + .5 * ((ma - 1.75) / (.12 if ma > 1.75 else .10)) ** 2 - q[4]
+    prior = .5 * q[6] ** 2 + .5 * ((ma - L.MA_MU) / (L.MA_UP if ma > L.MA_MU else L.MA_LO)) ** 2 - q[4]
     total = ot.fun + orr.fun + og.fun + prior
     if not full:
         return total

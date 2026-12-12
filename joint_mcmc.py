@@ -64,7 +64,7 @@ def lnpost(x, mu, lo, hi):
                 D["membership"], nt)[0] + np.sum(.5 * np.exp(2 * x[5:8]) - x[5:8])
     var = L.GE ** 2 + np.exp(2 * x[14])
     s_g = .5 * np.sum((L.GV - x[13] - rv_g) ** 2 / var + np.log(2 * np.pi * var)) + .5 * np.exp(2 * x[14]) - x[14]
-    prior = .5 * x[9] ** 2 + .5 * ((ma - 1.75) / (.12 if ma > 1.75 else .10)) ** 2 - x[4] + .5 * x[16] ** 2
+    prior = .5 * x[9] ** 2 + .5 * ((ma - L.MA_MU) / (L.MA_UP if ma > L.MA_MU else L.MA_LO)) ** 2 - x[4] + .5 * x[16] ** 2
     lp = -(s_t + s_r + s_g + prior)
     b_t = B_FIT * sep / sep[np.searchsorted(t_all, EV - 1.0)].mean()
     s_dt = np.interp(np.interp(nb.DT, t_all, b_t), BG, SG)

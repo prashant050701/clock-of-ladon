@@ -18,7 +18,8 @@ GT, GV, GE = np.loadtxt(HERE / "data" / "rv_gaia_dr4.csv", delimiter=",", skipro
 GT = GT - 2457000
 P1 = 2.527862223279116
 I2_MU, I2_SD = 97.195, 0.488
-I1_MU, I1_SD = 83.65, 0.6
+I1_MU, I1_SD = 83.23, 0.6
+MA_MU, MA_UP, MA_LO = 1.69, .06, .07
 GRID = np.arange(0, 360, 5)
 BOUNDS = ([(-7.6, 8.4), (-8, 8), (.001, .90), (-7, 7), (np.log(2), np.log(150))] + [(-10, np.log(5))] * 3
           + [(-8, 10), (-7, 7)] + [(-7, np.log(72))] * 3 + [(-60, 40), (-10, np.log(5))])
@@ -129,7 +130,7 @@ def parts(x, model, i1_mu):
     noise = np.exp(x[10:13])
     t = gls(et.Y - lt - dyn, et.FIXED, et.ERR ** 2 + noise[et.SP] ** 2, Z, noise[2])
     prior = (np.sum(.5 * (noise / 5) ** 2 - x[10:13]) + .5 * x[9] ** 2 + .5 * x[16] ** 2
-             + .5 * ((ma - 1.75) / (.12 if ma.real > 1.75 else .10)) ** 2)
+             + .5 * ((ma - MA_MU) / (MA_UP if ma.real > MA_MU else MA_LO)) ** 2)
     return score + t[0] + prior, t, lt, dyn
 
 
