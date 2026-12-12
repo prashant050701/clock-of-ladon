@@ -90,7 +90,7 @@ b1.plot(phase, m_t, "_", color=TEAL, ms=9, mew=1.6, zorder=2, label="Orbit proje
 b1.errorbar(phase, d_t, e_t, fmt="o", color=WINE, mec=WINE, **MARK, zorder=3, label="Transit means")
 b1.set_ylabel("Along-scan offset (mas)")
 b1.set_ylim(-1.65, 2.2)
-b1.legend(loc="upper left", frameon=False, ncol=2, handlelength=1.2, columnspacing=1)
+b1.legend(loc="upper left", frameon=False, handlelength=1.2)
 b1.tick_params(labelbottom=False)
 b2.errorbar(phase, d_t - m_t, e_t, fmt="o", color=WINE, mec=WINE, **MARK, zorder=3)
 b2.axhline(0, color=INK, lw=.7)
