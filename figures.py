@@ -52,6 +52,10 @@ def two_eclipses():
     save(fig, "two_eclipses")
 
 
+def rv_errors(f, best):
+    return np.hypot(f.GE, np.exp(best[10])), np.hypot(np.exp(best[6:8])[f.DATA["batch"]], np.exp(best[8]))
+
+
 def rv_orbit():
     import fit_rv as f
     import rv_model as m
@@ -63,8 +67,9 @@ def rv_orbit():
     fig, ax = plt.subplots(2, 1, figsize=(3.6, 3.7), sharex=True, height_ratios=[3, 1], gridspec_kw=dict(hspace=.06))
     t = tp + np.linspace(0, P, 3000)[:-1]
     ax[0].plot(ph(t), m.orbit(th, t)[0], color=INK, lw=.9, zorder=1)
-    for tt, vv, ee, c, mk, lab in ((f.GT, f.GV - d, f.GE, TEAL, "D", r"$Gaia$ DR4 (2014$-$2019)"),
-                                   (D["time"], D["velocity"], D["quoted"], WINE, "o", "PST1 (2025$-$2026)")):
+    eg, ep = rv_errors(f, best)
+    for tt, vv, ee, c, mk, lab in ((f.GT, f.GV - d, eg, TEAL, "D", r"$Gaia$ DR4 (2014$-$2019)"),
+                                   (D["time"], D["velocity"], ep, WINE, "o", "PST1 (2025$-$2026)")):
         ax[0].errorbar(ph(tt), vv, ee, fmt=mk, color=c, mec=c, **MARK, label=lab, zorder=3)
         ax[1].errorbar(ph(tt), vv - m.orbit(th, tt)[0], ee, fmt=mk, color=c, mec=c, **MARK, zorder=3)
     ax[1].axhline(0, color=INK, lw=.7)
@@ -83,7 +88,8 @@ def rv_time():
     th, d = best[:9], best[9]
     D = f.DATA
     yr = lambda t: 2000 + (t - 2451545) / 365.25
-    sets = ((f.GT, f.GV - d, f.GE, TEAL, "D", r"$Gaia$ DR4"), (D["time"], D["velocity"], D["quoted"], WINE, "o", "PST1"))
+    eg, ep = rv_errors(f, best)
+    sets = ((f.GT, f.GV - d, eg, TEAL, "D", r"$Gaia$ DR4"), (D["time"], D["velocity"], ep, WINE, "o", "PST1"))
     lim = [(s[0].min() - 40, s[0].max() + 40) for s in sets]
     fig, ax = plt.subplots(2, 2, figsize=(7.2, 3.6), sharex="col", sharey="row", height_ratios=[2.5, 1],
                            width_ratios=[b - a for a, b in lim], gridspec_kw=dict(hspace=.06, wspace=.05))
