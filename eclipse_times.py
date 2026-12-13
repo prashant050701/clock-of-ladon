@@ -32,8 +32,7 @@ def template(dt, texp):
     return np.mean([T_int(dt + o) for o in np.linspace(-0.5, 0.5, 7) * texp], axis=0)
 
 
-rows = []
-for fn in sorted((HERE / "data" / "mastDownload" / "HLSP").glob("*/*lc.fits")):
+def fits(fn):
     lc = lk.read(fn, quality_bitmask="default")
     sec, author = lc.meta.get("SECTOR", -1), lc.meta.get("AUTHOR", fn.name.split("_")[1])
     t = lc.time.value
@@ -41,7 +40,7 @@ for fn in sorted((HERE / "data" / "mastDownload" / "HLSP").glob("*/*lc.fits")):
     m = np.isfinite(t) & np.isfinite(f) & (f > 0)
     t, f = t[m], f[m]
     if len(t) < 100 or sec == 54:
-        continue
+        return
     texp = np.median(np.diff(t))
     f = f / np.median(f)
     phl = ((t - T0) / P_HALF) % 1.0
@@ -49,7 +48,7 @@ for fn in sorted((HERE / "data" / "mastDownload" / "HLSP").glob("*/*lc.fits")):
     out = np.abs(phl * P_HALF) >= 0.75 * DUR
     to, fo = t[out], f[out]
     if len(to) < 50:
-        continue
+        return
     f_flat = f / np.array([np.median(fo[np.abs(to - x) < 0.4]) for x in t])
     for ep in range(int(np.ceil((t.min() - T0) / P_HALF)), int(np.floor((t.max() - T0) / P_HALF)) + 1):
         tc = T0 + ep * P_HALF
@@ -74,9 +73,13 @@ for fn in sorted((HERE / "data" / "mastDownload" / "HLSP").glob("*/*lc.fits")):
             continue
         if err <= 0 or err > 0.05:
             continue
-        rows.append(dict(sector=sec, author=str(author), epoch=ep, tmid=tc + dtm, err=err, scale=s, texp=texp,
-                         kind="A" if ep % 2 == 0 else "B"))
-    print(f"S{sec:02d} {author}: {sum(r['sector'] == sec for r in rows)} eclipse times")
+        yield dict(sector=sec, author=str(author), epoch=ep, tmid=tc + dtm, err=err, scale=s, texp=texp,
+                   kind="A" if ep % 2 == 0 else "B"), dt, y
 
-pd.DataFrame(rows).to_csv(HERE / "data" / "eclipse_times.csv", index=False)
-print(len(rows), "eclipse times")
+
+FILES = sorted((HERE / "data" / "mastDownload" / "HLSP").glob("*/*lc.fits"))
+
+if __name__ == "__main__":
+    rows = [r for fn in FILES for r, _, _ in fits(fn)]
+    pd.DataFrame(rows).to_csv(HERE / "data" / "eclipse_times.csv", index=False)
+    print(len(rows), "eclipse times")

@@ -376,12 +376,74 @@ def dnu_acf():
         save(fig, "dnu_acf", dpi=300)
 
 
+def eclipse_examples():
+    import eclipse_times as E
+    d = pd.read_csv(HERE / "data" / "eclipse_times.csv")
+    d["cad"] = (d.texp * 1440).round()
+    fig, ax = plt.subplots(2, 2, figsize=(7.1, 4.0), sharex=True, sharey=True, gridspec_kw=dict(hspace=.08, wspace=.06))
+    ax = ax.ravel()
+    base = np.median(E.ff[np.abs(E.ph_d[E.sel]) > .15])
+    ax[0].plot(E.ph_d[E.sel] * 24, 1e3 * (E.ff - base), ".", color=GREY, ms=1, alpha=.25, rasterized=True)
+    ax[0].plot(E.tmpl_x * 24, 1e3 * E.tmpl_y, color=WINE, lw=1.1)
+    ax[0].text(.03, .06, "Template: 200-s data of Sectors 56$-$60", transform=ax[0].transAxes, fontsize=8)
+    for a, (au, cad, lab) in zip(ax[1:], (("QLP", 30, "30 min"), ("QLP", 10, "10 min"), ("TESS-SPOC", 3, "200 s"))):
+        g = d[(d.author == au) & (d.cad == cad)]
+        r = g.loc[(g.err - g.err.median()).abs().idxmin()]
+        fn = next(f for f in E.FILES if f.name.startswith(f"hlsp_{au.lower()}_") and f"s{int(r.sector):04d}" in f.name)
+        row, dt, y = next(v for v in E.fits(fn) if v[0]["epoch"] == r.epoch)
+        dm, tg = row["tmid"] - E.T0 - row["epoch"] * E.P_HALF, np.linspace(-.3, .3, 600)
+        a.plot((dt - dm) * 24, 1e3 * y, "o", color="0.45", ms=2.2, mew=0)
+        a.plot(tg * 24, 1e3 * row["scale"] * E.depth0 * E.template(tg, row["texp"]), color=WINE, lw=1.1)
+        a.text(.03, .06, f"{au}, Sector {row['sector']}, {lab}", transform=a.transAxes, fontsize=8)
+        a.text(.97, .06, rf"$\sigma_t={1440 * row['err']:.1f}$ min", transform=a.transAxes, ha="right", fontsize=8)
+    ax[0].set(xlim=(-7.2, 7.2), ylim=(-11, 4))
+    for a in ax[2:]:
+        a.set_xlabel("Time from mid-eclipse (h)")
+    for a in ax[::2]:
+        a.set_ylabel("Relative flux (ppt)")
+    save(fig, "eclipse_examples")
+
+
+def joint_corner():
+    import corner
+    import joint_mcmc as J
+    par = J.load("P1")[-1]
+    cols = (("e", r"$e_2$", 4), ("omega_A_deg", r"$\omega_{\rm A}$ ($^\circ$)", 1),
+            ("K_kms", r"$K_1$ (km s$^{-1}$)", 2), ("M_A", r"$M_{\rm A}$ ($M_\odot$)", 2), ("M_B", r"$M_{\rm B}$ ($M_\odot$)", 2),
+            ("i2_deg", r"$i_2$ ($^\circ$)", 1), ("i1_deg", r"$i_1$ ($^\circ$)", 1), ("i_mut_deg", r"$i_{\rm m}$ ($^\circ$)", 1))
+    X = np.column_stack([par[k] for k, _, _ in cols])
+    w = np.ones(len(X))
+    fig = corner.corner(X, labels=[l for _, l, _ in cols], color=WINE, bins=30, levels=(.393, .865), plot_datapoints=False,
+                        fill_contours=True, contourf_kwargs=dict(colors=["#FFFFFF", "#E7CDDA", "#C48AA8"]),
+                        contour_kwargs=dict(linewidths=.7), hist_kwargs=dict(lw=.9), label_kwargs=dict(fontsize=9),
+                        labelpad=.22, max_n_ticks=3, fig=plt.figure(figsize=(7.1, 7.1)))
+    ax = np.array(fig.axes).reshape(len(cols), len(cols))
+    for j, (k, _, n) in enumerate(cols):
+        q = J.wq(par[k], w, (.16, .5, .84))
+        for v in q:
+            ax[j, j].axvline(v, color=INK, lw=.6, ls="-" if v == q[1] else "--")
+        ax[j, j].set_title(f"${q[1]:.{n}f}^{{+{q[2] - q[1]:.{n}f}}}_{{-{q[1] - q[0]:.{n}f}}}$", fontsize=7.5)
+    def inner(lo, hi):
+        t = matplotlib.ticker.MaxNLocator(4).tick_values(lo, hi)
+        return t[(t > lo + .12 * (hi - lo)) & (t < hi - .12 * (hi - lo))]
+    for i in range(len(cols)):
+        for j in range(i + 1):
+            ax[i, j].set_xticks(inner(*ax[i, j].get_xlim()))
+            if j < i:
+                ax[i, j].set_yticks(inner(*ax[i, j].get_ylim()))
+    fig.subplots_adjust(left=.11, bottom=.11, right=.99, top=.96, wspace=.1, hspace=.1)
+    save(fig, "joint_corner", bbox_inches=None, dpi=200)
+
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
-    names = ("two_eclipses", "rv_orbit", "rv_time", "timing_oc", "timing_periodogram", "rv_gls", "numax_power", "dnu_acf")
+    names = ("two_eclipses", "rv_orbit", "rv_time", "timing_oc", "timing_periodogram", "rv_gls", "numax_power", "dnu_acf",
+             "eclipse_examples", "joint_corner")
     for name in sys.argv[1:] or names:
-        if name in ("two_eclipses", "rv_orbit", "rv_time", "timing_oc"):
+        if name in ("two_eclipses", "rv_orbit", "rv_time", "timing_oc", "eclipse_examples"):
             with plt.rc_context(PAPER):
                 globals()[name]()
+        elif name == "joint_corner":
+            with plt.rc_context({**PAPER, "xtick.labelsize": 7, "ytick.labelsize": 7, "xtick.top": False, "ytick.right": False}):
+                joint_corner()
         else:
             globals()[name]()

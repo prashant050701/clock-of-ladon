@@ -139,20 +139,26 @@ def pm(q, n):
     return f"{mid:.{n}f}\\pm{a:.{n}f}" if a == b else f"{mid:.{n}f}^{{+{a:.{n}f}}}_{{-{b:.{n}f}}}"
 
 
+def load(mode):
+    mu = MODES[mode][0]
+    b = emcee.backends.HDFBackend(str(RES / f"joint_{mode}.h5"), read_only=True)
+    tau = b.get_autocorr_time(tol=0)
+    dis, thin = int(2 * tau.max()), max(1, int(.5 * tau.min()))
+    x = b.get_chain(discard=dis, thin=thin, flat=True)
+    bl = b.get_blobs(discard=dis, thin=thin, flat=True)
+    lp = b.get_log_prob(discard=dis, thin=thin, flat=True)
+    par = dict(P2_d=418 + 5 * x[:, 0], Tp=L.TP0 + 30 * x[:, 1], e=x[:, 2], omega_A_deg=np.degrees(x[:, 3]),
+               K_kms=np.exp(x[:, 4]), M_A=1.75 + .1 * x[:, 8], M_B=bl["M_B"], i2_deg=L.I2_MU + L.I2_SD * x[:, 9],
+               i1_deg=mu + L.I1_SD * x[:, 16], dOmega_deg=np.degrees(x[:, 15]), i_mut_deg=bl["i_mut"],
+               max_rel_depth=bl["max_rel_depth"], di1_deg=bl["di1"])
+    return b, tau, x, bl, lp, par
+
+
 def summary():
     sep = json.loads((RES / "ltte.json").read_text())["separate_score"]
     out = {}
     for mode, (mu, c) in MODES.items():
-        b = emcee.backends.HDFBackend(str(RES / f"joint_{mode}.h5"), read_only=True)
-        tau = b.get_autocorr_time(tol=0)
-        dis, thin = int(2 * tau.max()), max(1, int(.5 * tau.min()))
-        x = b.get_chain(discard=dis, thin=thin, flat=True)
-        bl = b.get_blobs(discard=dis, thin=thin, flat=True)
-        lp = b.get_log_prob(discard=dis, thin=thin, flat=True)
-        par = dict(P2_d=418 + 5 * x[:, 0], Tp=L.TP0 + 30 * x[:, 1], e=x[:, 2], omega_A_deg=np.degrees(x[:, 3]),
-                   K_kms=np.exp(x[:, 4]), M_A=1.75 + .1 * x[:, 8], M_B=bl["M_B"], i2_deg=L.I2_MU + L.I2_SD * x[:, 9],
-                   i1_deg=mu + L.I1_SD * x[:, 16], dOmega_deg=np.degrees(x[:, 15]), i_mut_deg=bl["i_mut"],
-                   max_rel_depth=bl["max_rel_depth"], di1_deg=bl["di1"])
+        b, tau, x, bl, lp, par = load(mode)
         wd = np.exp(bl["dlnl_depth"] - bl["dlnl_depth"].max())
         res = dict(steps=b.iteration, tau_max=float(tau.max()), steps_over_tau=float(b.iteration / tau.max()),
                    n_samples=len(x), best_retained_sample_minus_separate=float(-lp.max() - sep),
