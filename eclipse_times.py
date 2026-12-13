@@ -25,7 +25,7 @@ g = np.isfinite(tmpl_y)
 tmpl_y = tmpl_y[g] - np.nanmedian(tmpl_y[g][np.abs(tmpl_x[g]) > 0.15])
 tmpl_x = tmpl_x[g]
 depth0 = -tmpl_y.min()
-T_int = interp1d(tmpl_x, tmpl_y / depth0, bounds_error=False, fill_value=0.0)
+T_int = interp1d(tmpl_x, tmpl_y / depth0, bounds_error=False, fill_value=(tmpl_y[0] / depth0, tmpl_y[-1] / depth0))
 
 
 def template(dt, texp):
@@ -40,7 +40,7 @@ for fn in sorted((HERE / "data" / "mastDownload" / "HLSP").glob("*/*lc.fits")):
     f = np.asarray(lc.flux.value, dtype=float)
     m = np.isfinite(t) & np.isfinite(f) & (f > 0)
     t, f = t[m], f[m]
-    if len(t) < 100:
+    if len(t) < 100 or sec == 54:
         continue
     texp = np.median(np.diff(t))
     f = f / np.median(f)
