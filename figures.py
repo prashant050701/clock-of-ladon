@@ -176,7 +176,7 @@ def timing_periodogram():
                           oc=(tk - (b0[0] + b0[1] * Ek + b0[2] * Bk + b0[3] * Sk)) * MIN, w=1 / (sk * MIN) ** 2))
     sm = pd.DataFrame([(np.mean(x["t"]), np.average(x["oc"], weights=x["w"]),
                         max(np.std(x["oc"], ddof=1) / np.sqrt(len(x)) if len(x) > 1 else 0, 1 / np.sqrt(x["w"].sum())))
-                       for _, x in g.groupby(["sector", "kind"])], columns=["t", "oc", "err"])
+                       for _, x in g.groupby("sector")], columns=["t", "oc", "err"])
     lsp = LombScargle(sm.t.to_numpy(), sm.oc.to_numpy(), sm.err.to_numpy())
     pow_sec = lsp.power(1 / PERIODS, normalization="standard")
     band = PERIODS >= 50

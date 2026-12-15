@@ -9,7 +9,7 @@ from matplotlib.patches import Circle
 
 HERE = Path(__file__).parent
 E2 = json.loads((HERE / "results" / "rv.json").read_text())["combined"]["parameters"]["eccentricity"][1]
-M_A, M_B = 1.68, 1.90
+M_A, M_B = 1.65, 1.88
 NU_SHOW = np.radians(130.0)
 WINE, TEAL, INK, MUTED = "#882255", "#009988", "#222222", "#666666"
 plt.rcParams.update({"font.size": 8, "font.family": "serif", "mathtext.fontset": "dejavuserif"})
