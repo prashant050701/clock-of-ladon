@@ -184,7 +184,7 @@ def timing_periodogram():
     fap = lsp.false_alarm_probability(pow_sec[band].max(), method="baluev", maximum_frequency=1 / 50)
     print("strongest peak %.1f d, power %.3f, Baluev FAP %.2e, levels" % (PERIODS[band][np.argmax(pow_sec[band])], pow_sec[band].max(), fap), np.round(lv, 3))
     win = np.array([abs(np.mean(np.exp(2j * np.pi * tk / P))) ** 2 for P in PERIODS])
-    P_PAPER = 418.2
+    P_PAPER = round(json.loads((RES / "timing_fit.json").read_text())["bootstrap"]["period_d"]["best"], 1)
     with plt.rc_context(SERIF):
         fig, ax = plt.subplots(2, 1, figsize=(3.5, 3.0), sharex=True, gridspec_kw=dict(height_ratios=[1, 0.45]))
         ax[0].plot(PERIODS, pow_sec, color=OLIVE, lw=0.8, label="sector means")
